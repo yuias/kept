@@ -1,7 +1,7 @@
 import { $isCodeNode } from '@lexical/code-core'
 import { $createHorizontalRuleNode, $isHorizontalRuleNode, HorizontalRuleNode } from '@lexical/extension'
 import { $isAutoLinkNode, $isLinkNode } from '@lexical/link'
-import { $isListNode } from '@lexical/list'
+import { $isListItemNode, $isListNode, type ListItemNode, type ListNode } from '@lexical/list'
 import {
   CHECK_LIST,
   CODE,
@@ -283,6 +283,62 @@ export const fenceIndentState = createState('keptFenceIndent', {
   parse: (value) => (typeof value === 'string' && /^[ \t]*$/.test(value) ? value : ''),
 })
 
+/**
+ * Where that fence sits in the list: inside the item `level` levels deep, `extra` columns
+ * past the item's content column. The list is written with its own indents, which may
+ * differ from the source's, so the fence is placed from these rather than copied.
+ */
+export const fenceColumnState = createState('keptFenceColumn', {
+  parse: (value): { level: number; extra: number } | null => {
+    const { level, extra } = (value ?? {}) as { level?: unknown; extra?: unknown }
+    return Number.isInteger(level) && Number.isInteger(extra) ? { level: level as number, extra: extra as number } : null
+  },
+})
+
+// Tabs advance to the next multiple of four, as in CommonMark.
+const columnOf = (whitespace: string): number => [...whitespace].reduce((column, char) => (char === '\t' ? column + 4 - (column % 4) : column + 1), 0)
+
+const LIST_LINE = /^([ \t]*)([-*+]|\d{1,9}[.)])[ \t]/
+
+/**
+ * The content columns of the list items still open at line `index` of the source,
+ * outermost first: walking up, each list line indented less than the last one found
+ * is the item one level further out. A line at the left margin ends the walk.
+ */
+function openContentColumns(lines: readonly string[], index: number): number[] {
+  const columns: number[] = []
+  let limit = Infinity
+  for (let i = index - 1; i >= 0 && limit > 0; i--) {
+    const line = lines[i]!
+    const match = LIST_LINE.exec(line)
+    const start = columnOf(/^[ \t]*/.exec(line)![0])
+    if (match && start < limit) {
+      columns.unshift(start + match[2]!.length + 1)
+      limit = start
+    } else if (!match && line.trim() !== '' && start === 0) {
+      break
+    }
+  }
+  return columns
+}
+
+/** The content column the export gives the last item `level` levels deep in `list`, or null when the list is not that deep. */
+function $contentColumn(list: ListNode, level: number): number | null {
+  let column = 0
+  let current: ListNode | null = list
+  for (let depth = 1; current && depth <= level; depth++) {
+    const items: ListItemNode[] = current.getChildren().filter((child): child is ListItemNode => $isListItemNode(child) && !$isListNode(child.getFirstChild()))
+    const last: ListItemNode | undefined = items.at(-1)
+    if (!last) return null
+    column += current.getListType() === 'number' ? `${current.getStart() + items.length - 1}. `.length : 2
+    const wrapper: LexicalNode | null = last.getNextSibling()
+    const sublist: LexicalNode | null = $isListItemNode(wrapper) ? wrapper.getFirstChild() : null
+    current = depth < level && $isListNode(sublist) ? sublist : null
+    if (depth < level && !current) return null
+  }
+  return column
+}
+
 // Lines that sit between a list and its fence without ending the list item: empty
 // or whitespace-only lines, and text indented at least as far as the fence.
 const $previousNonEmpty = (node: LexicalNode, indent: string): LexicalNode | null => {
@@ -308,14 +364,29 @@ export const INDENTED_CODE: MultilineElementTransformer = {
     const handled = FENCED_CODE.handleImportAfterStartMatch!(args)
     const code = args.rootNode.getLastChild()
     const indent = /^[ \t]*/.exec(args.startMatch[1]!)![0]
-    if (handled && indent && $isCodeNode(code) && $isListNode($previousNonEmpty(code, indent))) $setState(code, fenceIndentState, indent)
+    if (handled && indent && $isCodeNode(code) && $isListNode($previousNonEmpty(code, indent))) {
+      $setState(code, fenceIndentState, indent)
+      const fence = columnOf(indent)
+      const open = openContentColumns(args.lines, args.startLineIndex).filter((column) => column <= fence)
+      if (open.length > 0) $setState(code, fenceColumnState, { level: open.length, extra: fence - open.at(-1)! })
+    }
     return handled
   },
   export: (node, ...rest) => {
     const out = FENCED_CODE.export!(node, ...rest)
     if (out === null || !$isCodeNode(node)) return out
-    const indent = $getState(node, fenceIndentState)
-    if (!indent || !$isListNode($previousNonEmpty(node, indent))) return out
+    let indent = $getState(node, fenceIndentState)
+    const list = indent ? $previousNonEmpty(node, indent) : null
+    if (!indent || !$isListNode(list)) return out
+    // The source's own whitespace stays when the list still puts the fence at that column.
+    // Short of the deeper item's content column, or the fence would move into that item.
+    const place = $getState(node, fenceColumnState)
+    const content = place && $contentColumn(list, place.level)
+    if (place && content !== null) {
+      const deeper = $contentColumn(list, place.level + 1)
+      const column = Math.min(content + place.extra, deeper === null ? Infinity : deeper - 1)
+      if (column !== columnOf(indent)) indent = ' '.repeat(column)
+    }
     return out.split('\n').map((line) => (line ? indent + line : line)).join('\n')
   },
 }

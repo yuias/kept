@@ -1,5 +1,5 @@
 diff --git a/dist/LexicalMarkdown.dev.js b/dist/LexicalMarkdown.dev.js
-index 61233b06eb10b421efaa99675fa2b42aaf16a43e..f1427baf99faa1755ef1e51d0c19706820ae5777 100644
+index 61233b06eb10b421efaa99675fa2b42aaf16a43e..845025cf45b82372246b8552ed0a56d7509205eb 100644
 --- a/dist/LexicalMarkdown.dev.js
 +++ b/dist/LexicalMarkdown.dev.js
 @@ -47,7 +47,7 @@ function transformersByType(transformers) {
@@ -11,7 +11,100 @@ index 61233b06eb10b421efaa99675fa2b42aaf16a43e..f1427baf99faa1755ef1e51d0c197068
  const MARKDOWN_EMPTY_LINE_REG_EXP = /^\s{0,3}$/;
  function isEmptyParagraph(node) {
    if (!$isParagraphNode(node)) {
-@@ -1634,6 +1634,11 @@ function $exportChildren(node, textTransformersIndex, textMatchTransformers, unc
+@@ -642,8 +642,7 @@ function getColumn(whitespaces) {
+  * nothing in the tree records it afterwards, so the columns are carried from
+  * line to line for the length of one import. A shortcut typed into an editor
+  * is a line on its own with no such run behind it and keeps reading its indent
+- * as a fixed `LIST_INDENT_SIZE` per level, which is the step `$listExport`
+- * writes and the one the toolbar and Tab indent by.
++ * as a fixed `LIST_INDENT_SIZE` per level.
+  */
+ let importListColumns = null;
+ let importJoinsLooseLists = false;
+@@ -692,9 +691,9 @@ function getColumnIndent(columns, whitespaces) {
+  * with tabs expanded, so `-\ta` opens at the tab stop and not two columns in.
+  * A check list item is marked by its bullet — the `[ ]` is content — so
+  * `- [ ] a` opens where `- a` does. Capped one `LIST_INDENT_SIZE` past the
+- * marker so that the indent `$listExport` writes always nests: a sublist of
+- * `100. ` is exported with four spaces, short of that marker's real content
+- * column.
++ * marker so that a four-space indent always nests: markdown written by the
++ * fixed-step export has a sublist of `100. ` at four spaces, short of that
++ * marker's real content column.
+  */
+ function getContentColumn(match, listType) {
+   let prefix = match[0];
+@@ -843,30 +842,36 @@ function $retypeNestedList(listItem, listType, match) {
+     wrapper.remove();
+   }
+ }
+-const $listExport = (listNode, exportChildren, depth, selection) => {
++// A sublist is indented to the content column of the item it belongs to (two
++// spaces under `- `, three under `1. `), the least CommonMark nests.
++const $listExport = (listNode, exportChildren, indent, selection) => {
+   const output = [];
+   const children = listNode.getChildren();
+   let index = 0;
++  // A sublist with no item before it has no content column to follow.
++  let childIndent = indent + ' '.repeat(LIST_INDENT_SIZE);
+   for (const listItemNode of children) {
+     if ($isListItemNode(listItemNode)) {
+       if (listItemNode.getChildrenSize() === 1) {
+         const firstChild = listItemNode.getFirstChild();
+         if ($isListNode(firstChild)) {
+-          const nestedResult = $listExport(firstChild, exportChildren, depth + 1, selection);
++          const nestedResult = $listExport(firstChild, exportChildren, childIndent, selection);
+           if (nestedResult) {
+             output.push(nestedResult);
+           }
+           continue;
+         }
+       }
++      const listType = listNode.getListType();
++      const listMarker = $getState(listNode, listMarkerState);
++      const marker = listType === 'number' ? `${listNode.getStart() + index}. ` : listMarker + ' ';
++      // A task's content starts after the bullet: `[ ]` is part of it.
++      childIndent = indent + ' '.repeat(marker.length);
+       // Skip unselected list items when selection is provided
+       if (selection && !listItemNode.getChildren().some(child => child.isSelected(selection))) {
+         continue;
+       }
+-      const indent = ' '.repeat(depth * LIST_INDENT_SIZE);
+-      const listType = listNode.getListType();
+-      const listMarker = $getState(listNode, listMarkerState);
+-      const prefix = listType === 'number' ? `${listNode.getStart() + index}. ` : listType === 'check' ? `${listMarker} [${listItemNode.getChecked() ? 'x' : ' '}] ` : listMarker + ' ';
++      const prefix = listType === 'check' ? `${marker}[${listItemNode.getChecked() ? 'x' : ' '}] ` : marker;
+       let childrenText = exportChildren(listItemNode);
+       if (listType !== 'number') {
+         childrenText = childrenText.replace(/^(\s{0,3}\d+)(\.\s)/, '$1\\$2');
+@@ -1060,7 +1065,7 @@ const CODE = {
+ const UNORDERED_LIST = {
+   dependencies: [ListNode, ListItemNode],
+   export: (node, exportChildren, selection) => {
+-    return $isListNode(node) ? $listExport(node, exportChildren, 0, selection) : null;
++    return $isListNode(node) ? $listExport(node, exportChildren, '', selection) : null;
+   },
+   regExp: UNORDERED_LIST_REGEX,
+   replace: /* @__PURE__ */listReplace('bullet'),
+@@ -1070,7 +1075,7 @@ const UNORDERED_LIST = {
+ const CHECK_LIST = {
+   dependencies: [ListNode, ListItemNode],
+   export: (node, exportChildren, selection) => {
+-    return $isListNode(node) ? $listExport(node, exportChildren, 0, selection) : null;
++    return $isListNode(node) ? $listExport(node, exportChildren, '', selection) : null;
+   },
+   regExp: CHECK_LIST_REGEX,
+   replace: /* @__PURE__ */listReplace('check'),
+@@ -1080,7 +1085,7 @@ const CHECK_LIST = {
+ const ORDERED_LIST = {
+   dependencies: [ListNode, ListItemNode],
+   export: (node, exportChildren, selection) => {
+-    return $isListNode(node) ? $listExport(node, exportChildren, 0, selection) : null;
++    return $isListNode(node) ? $listExport(node, exportChildren, '', selection) : null;
+   },
+   regExp: ORDERED_LIST_REGEX,
+   replace: /* @__PURE__ */listReplace('number'),
+@@ -1634,6 +1639,11 @@ function $exportChildren(node, textTransformersIndex, textMatchTransformers, unc
  function $exportLineBreak(node) {
    return $getState(node, hardLineBreakState) + '\n';
  }
@@ -23,7 +116,7 @@ index 61233b06eb10b421efaa99675fa2b42aaf16a43e..f1427baf99faa1755ef1e51d0c197068
  function exportTextFormat(node, textContent, textTransformers,
  // unclosed tags include the markdown tags that haven't been closed yet, and their associated formats
  unclosedTags, unclosableTags, shouldPreserveNewLines = false) {
-@@ -1650,7 +1655,7 @@ unclosedTags, unclosableTags, shouldPreserveNewLines = false) {
+@@ -1650,7 +1660,7 @@ unclosedTags, unclosableTags, shouldPreserveNewLines = false) {
      // Default mode guards numeric references; named references keep legacy output.
      // Numeric escapes avoid changing emphasis flanking beside formatting.
      // Guard ambiguous '<' and '&' at node ends for constructs split across nodes.
@@ -32,7 +125,7 @@ index 61233b06eb10b421efaa99675fa2b42aaf16a43e..f1427baf99faa1755ef1e51d0c197068
    }
    let leadingSpace;
    let trimmedOutput;
-@@ -2710,4 +2715,4 @@ function $convertSelectionToMarkdownString(transformers = TRANSFORMERS, selectio
+@@ -2710,4 +2720,4 @@ function $convertSelectionToMarkdownString(transformers = TRANSFORMERS, selectio
    return exportMarkdown(selection);
  }
  
@@ -112,6 +205,124 @@ index c11fbcd0b746c42ec529c1014433016dd0694eed..25c8315c3c9b7aee0f8735e244fce8c4
 + */
 +declare function setPlainTextEscaper(fn: ((text: string, node: TextNode) => string) | null): void;
 +export { $convertFromMarkdownString, $convertSelectionToMarkdownString, $convertToMarkdownString, $generateNodesFromMarkdownString, BOLD_ITALIC_STAR, BOLD_ITALIC_UNDERSCORE, BOLD_STAR, BOLD_UNDERSCORE, CHECK_LIST, CODE, ELEMENT_TRANSFORMERS, type ElementTransformer, HEADING, HIGHLIGHT, INLINE_CODE, isTableRowDivider, ITALIC_STAR, ITALIC_UNDERSCORE, LINK, MULTILINE_ELEMENT_TRANSFORMERS, type MultilineElementTransformer, ORDERED_LIST, QUOTE, registerMarkdownShortcuts, setPlainTextEscaper, STRIKETHROUGH, TEXT_FORMAT_TRANSFORMERS, TEXT_MATCH_TRANSFORMERS, type TextFormatTransformer, type TextMatchTransformer, type Transformer, TRANSFORMERS, UNORDERED_LIST, };
+diff --git a/src/MarkdownTransformers.ts b/src/MarkdownTransformers.ts
+index a6e02aea082e071c05515cd08bbc96f448592130..8e4bb064c79598aa33a9e180e02e29cac9e81100 100644
+--- a/src/MarkdownTransformers.ts
++++ b/src/MarkdownTransformers.ts
+@@ -496,8 +496,7 @@ function getColumn(whitespaces: string): number {
+  * nothing in the tree records it afterwards, so the columns are carried from
+  * line to line for the length of one import. A shortcut typed into an editor
+  * is a line on its own with no such run behind it and keeps reading its indent
+- * as a fixed `LIST_INDENT_SIZE` per level, which is the step `$listExport`
+- * writes and the one the toolbar and Tab indent by.
++ * as a fixed `LIST_INDENT_SIZE` per level.
+  */
+ let importListColumns: number[] | null = null;
+ let importJoinsLooseLists = false;
+@@ -552,9 +551,9 @@ function getColumnIndent(
+  * with tabs expanded, so `-\ta` opens at the tab stop and not two columns in.
+  * A check list item is marked by its bullet — the `[ ]` is content — so
+  * `- [ ] a` opens where `- a` does. Capped one `LIST_INDENT_SIZE` past the
+- * marker so that the indent `$listExport` writes always nests: a sublist of
+- * `100. ` is exported with four spaces, short of that marker's real content
+- * column.
++ * marker so that a four-space indent always nests: markdown written by the
++ * fixed-step export has a sublist of `100. ` at four spaces, short of that
++ * marker's real content column.
+  */
+ function getContentColumn(match: string[], listType: ListType): number {
+   let prefix = match[0];
+@@ -734,15 +733,19 @@ function $retypeNestedList(
+   }
+ }
+ 
++// A sublist is indented to the content column of the item it belongs to (two
++// spaces under `- `, three under `1. `), the least CommonMark nests.
+ const $listExport = (
+   listNode: ListNode,
+   exportChildren: (node: ElementNode) => string,
+-  depth: number,
++  indent: string,
+   selection?: BaseSelection | null,
+ ): string => {
+   const output = [];
+   const children = listNode.getChildren();
+   let index = 0;
++  // A sublist with no item before it has no content column to follow.
++  let childIndent = indent + ' '.repeat(LIST_INDENT_SIZE);
+   for (const listItemNode of children) {
+     if ($isListItemNode(listItemNode)) {
+       if (listItemNode.getChildrenSize() === 1) {
+@@ -751,7 +754,7 @@ const $listExport = (
+           const nestedResult = $listExport(
+             firstChild,
+             exportChildren,
+-            depth + 1,
++            childIndent,
+             selection,
+           );
+           if (nestedResult) {
+@@ -760,6 +763,14 @@ const $listExport = (
+           continue;
+         }
+       }
++      const listType = listNode.getListType();
++      const listMarker = $getState(listNode, listMarkerState);
++      const marker =
++        listType === 'number'
++          ? `${listNode.getStart() + index}. `
++          : listMarker + ' ';
++      // A task's content starts after the bullet: `[ ]` is part of it.
++      childIndent = indent + ' '.repeat(marker.length);
+       // Skip unselected list items when selection is provided
+       if (
+         selection &&
+@@ -767,15 +778,10 @@ const $listExport = (
+       ) {
+         continue;
+       }
+-      const indent = ' '.repeat(depth * LIST_INDENT_SIZE);
+-      const listType = listNode.getListType();
+-      const listMarker = $getState(listNode, listMarkerState);
+       const prefix =
+-        listType === 'number'
+-          ? `${listNode.getStart() + index}. `
+-          : listType === 'check'
+-            ? `${listMarker} [${listItemNode.getChecked() ? 'x' : ' '}] `
+-            : listMarker + ' ';
++        listType === 'check'
++          ? `${marker}[${listItemNode.getChecked() ? 'x' : ' '}] `
++          : marker;
+       let childrenText = exportChildren(listItemNode);
+       if (listType !== 'number') {
+         childrenText = childrenText.replace(/^(\s{0,3}\d+)(\.\s)/, '$1\\$2');
+@@ -1044,7 +1050,7 @@ export const UNORDERED_LIST: ElementTransformer = {
+   dependencies: [ListNode, ListItemNode],
+   export: (node, exportChildren, selection) => {
+     return $isListNode(node)
+-      ? $listExport(node, exportChildren, 0, selection)
++      ? $listExport(node, exportChildren, '', selection)
+       : null;
+   },
+   regExp: UNORDERED_LIST_REGEX,
+@@ -1057,7 +1063,7 @@ export const CHECK_LIST: ElementTransformer = {
+   dependencies: [ListNode, ListItemNode],
+   export: (node, exportChildren, selection) => {
+     return $isListNode(node)
+-      ? $listExport(node, exportChildren, 0, selection)
++      ? $listExport(node, exportChildren, '', selection)
+       : null;
+   },
+   regExp: CHECK_LIST_REGEX,
+@@ -1070,7 +1076,7 @@ export const ORDERED_LIST: ElementTransformer = {
+   dependencies: [ListNode, ListItemNode],
+   export: (node, exportChildren, selection) => {
+     return $isListNode(node)
+-      ? $listExport(node, exportChildren, 0, selection)
++      ? $listExport(node, exportChildren, '', selection)
+       : null;
+   },
+   regExp: ORDERED_LIST_REGEX,
 diff --git a/src/utils.ts b/src/utils.ts
 index 200b5c10b569663147e7224ec8075749b0616d12..9a044821030abacd67f748e16d198cd96533bdf6 100644
 --- a/src/utils.ts

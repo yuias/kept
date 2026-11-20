@@ -333,7 +333,7 @@ describe('typed shortcuts', () => {
 
   it('leaves a nested item as text', async () => {
     const t = await typeAfterEnter('- a\n  - b\n  - c', 'b', '[ ] d')
-    expect(t.markdown()).toBe('- a\n    - b\n    - \\[ ] d\n    - c')
+    expect(t.markdown()).toBe('- a\n  - b\n  - \\[ ] d\n  - c')
   })
 
   it('does not convert a loaded literal box', async () => {

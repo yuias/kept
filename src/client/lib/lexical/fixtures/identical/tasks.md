@@ -1,5 +1,5 @@
 - [ ] a
 - [x] b
 - [ ] c
-    - [x] nested done
-    - [ ] nested todo
+  - [x] nested done
+  - [ ] nested todo

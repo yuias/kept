@@ -77,10 +77,10 @@ describe('toggleTask', () => {
   })
 
   it('toggles a nested task', async () => {
-    const { core } = create('- [ ] a\n    - [ ] b')
+    const { core } = create('- [ ] a\n  - [ ] b')
     toggleTask(core.editor, core.gate, itemKey(core, 2))
     await flush()
-    expect(exported(core)).toBe('- [ ] a\n    - [x] b')
+    expect(exported(core)).toBe('- [ ] a\n  - [x] b')
   })
 
   it('leaves an item that is not in a check list alone', async () => {

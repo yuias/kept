@@ -26,9 +26,20 @@ describe('fenced code inside list items', () => {
   it.each([
     ['without blank lines', '- item\n    ```\n    code in item\n    ```\n- next\n'],
     ['in an ordered list, with a blank line in the code', '1. item\n\n   ```js\n   let a = 1\n\n   b\n   ```\n\n2. next\n'],
-    ['in a nested list', '- a\n    - b\n\n        ```\n        x\n        ```\n'],
+    ['in a nested list', '- a\n  - b\n\n      ```\n      x\n      ```\n'],
   ])('round-trips identically: %s', (_name, source) => {
     expect(roundTrip(source)).toBe(source)
+  })
+
+  // The list is written with narrower indents than the source; the fence stays in the same item.
+  it.each([
+    ['in a nested item', '- a\n    - b\n\n        ```\n        x\n        ```\n', '- a\n  - b\n\n      ```\n      x\n      ```\n'],
+    ['in the outer item after a sublist', '- a\n    - b\n\n    ```\n    x\n    ```\n', '- a\n  - b\n\n   ```\n   x\n   ```\n'],
+    ['under a nested ordered item', '1. a\n    1. b\n\n       ```\n       x\n       ```\n', '1. a\n   1. b\n\n      ```\n      x\n      ```\n'],
+  ])('moves a fence %s with the list', (_name, source, output) => {
+    expect(roundTrip(source)).toBe(output)
+    expect(classifyRoundTrip(source, output)).toBe('render-equal')
+    expect(roundTrip(output)).toBe(output)
   })
 
   it('keeps a code line indented less than its fence as a fixed point', () => {
@@ -69,7 +80,7 @@ describe('lines between a list and its fence', () => {
     ['a paragraph indented as far as the fence', '- item\n    more\n    ```\n    x\n    ```\n'],
     ['a paragraph indented further than the fence', '- item\n      more\n    ```\n    x\n    ```\n'],
     ['an empty line and an indented paragraph', '- item\n\n    more\n\n    ```\n    x\n    ```\n'],
-    ['a fence after a nested list', '- item\n    - nested\n  \n    ```\n    x\n    ```\n'],
+    ['a fence after a nested list', '- item\n  - nested\n  \n    ```\n    x\n    ```\n'],
   ])('keeps the indent behind %s', (_name, source) => {
     expect(roundTrip(source)).toBe(source)
   })

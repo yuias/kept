@@ -19,6 +19,16 @@ describe('classifyRoundTrip', () => {
     expect(classifyRoundTrip('a\n---', 'a\n\n---')).toBe('render-different')
   })
 
+  it('rates whitespace runs outside code render-equal', () => {
+    expect(classifyRoundTrip('- a\n    - b\n      c\n', '- a\n  - b\n      c\n')).toBe('render-equal')
+    expect(classifyRoundTrip('```\n  a\n```', '```\na\n```')).toBe('render-different')
+    expect(classifyRoundTrip('a\nb', 'a b')).toBe('render-different')
+  })
+
+  it('rates a continuation that becomes indented code render-different', () => {
+    expect(classifyRoundTrip('- a\n    - b\n\n        c\n', '- a\n  - b\n\n        c\n')).toBe('render-different')
+  })
+
   it('rates a format split at a line break render-equal', () => {
     expect(classifyRoundTrip('**a<br>b**', '**a**<br>**b**')).toBe('render-equal')
     expect(classifyRoundTrip('*a<br>b<br>c*', '*a*<br>*b*<br>*c*')).toBe('render-equal')
