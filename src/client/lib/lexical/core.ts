@@ -39,6 +39,7 @@ import { registerEmojiShortcut } from './emoji'
 import { classifyRoundTrip } from './fidelity'
 import { MarkdownNodesExtension } from './extension'
 import { registerFormatKeys } from './format'
+import { registerListIndent } from './list-indent'
 import { $exportMarkdown, $rootSeams, TRANSFORMERS } from './markdown'
 import { linkNodeReplacements } from './nodes/link-nodes'
 import { $pasteMarkdown, createPlaceholderOps } from './placeholders'
@@ -134,6 +135,7 @@ export const RichEditorExtension = defineExtension({
         },
         COMMAND_PRIORITY_HIGH,
       ),
+      registerListIndent(editor),
     ),
 })
 
