@@ -107,6 +107,8 @@
   {#if error}
     <p class="status error">{error}</p>
   {/if}
+
+  <p class="version">{__APP_VERSION__}</p>
 </div>
 
 <style>
@@ -142,5 +144,11 @@
 
   .status.error {
     color: var(--danger);
+  }
+
+  .version {
+    margin: 24px 0 0;
+    font-size: 0.75rem;
+    color: var(--text-muted);
   }
 </style>
