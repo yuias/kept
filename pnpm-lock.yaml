@@ -163,7 +163,7 @@ settings:
   excludeLinksFromLockfile: false
 
 patchedDependencies:
-  '@lexical/markdown@0.53.0': 38518da0c16f8ea52e10a08a70160509ca1af9ac115bedd53c1b8ecb7a20192c
+  '@lexical/markdown@0.53.0': e5d93905e92a8caaed8d008444a97661a5cb2881163a19988e39490572773b77
 
 importers:
 
@@ -172,6 +172,9 @@ importers:
       '@jsquash/webp':
         specifier: ^1.5.0
         version: 1.5.0
+      '@lexical/clipboard':
+        specifier: 0.53.0
+        version: 0.53.0(typescript@6.0.3)
       '@lexical/code-core':
         specifier: 0.53.0
         version: 0.53.0(typescript@6.0.3)
@@ -189,7 +192,7 @@ importers:
         version: 0.53.0(typescript@6.0.3)
       '@lexical/markdown':
         specifier: 0.53.0
-        version: 0.53.0(patch_hash=38518da0c16f8ea52e10a08a70160509ca1af9ac115bedd53c1b8ecb7a20192c)(typescript@6.0.3)
+        version: 0.53.0(patch_hash=e5d93905e92a8caaed8d008444a97661a5cb2881163a19988e39490572773b77)(typescript@6.0.3)
       '@lexical/rich-text':
         specifier: 0.53.0
         version: 0.53.0(typescript@6.0.3)
@@ -2202,7 +2205,7 @@ snapshots:
     optionalDependencies:
       typescript: 6.0.3
 
-  '@lexical/markdown@0.53.0(patch_hash=38518da0c16f8ea52e10a08a70160509ca1af9ac115bedd53c1b8ecb7a20192c)(typescript@6.0.3)':
+  '@lexical/markdown@0.53.0(patch_hash=e5d93905e92a8caaed8d008444a97661a5cb2881163a19988e39490572773b77)(typescript@6.0.3)':
     dependencies:
       '@lexical/code-core': 0.53.0(typescript@6.0.3)
       '@lexical/internal': 0.53.0(typescript@6.0.3)

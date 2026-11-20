@@ -1,3 +1,5 @@
+import { $generateJSONFromSelectedNodes, $generateNodesFromSerializedNodes } from '@lexical/clipboard'
+import { $isCodeNode } from '@lexical/code-core'
 import { buildEditorFromExtensions } from '@lexical/extension'
 import {
   $convertFromMarkdownString,
@@ -15,13 +17,19 @@ import {
 import { $isAutoLinkNode, $isLinkNode } from '@lexical/link'
 import { $isListItemNode, $isListNode, type ListNode } from '@lexical/list'
 import { $isTableCellNode, $isTableNode } from '@lexical/table'
+import { $findMatchingParent } from '@lexical/utils'
 import { marked } from 'marked'
 import {
+  $createParagraphNode,
+  $getEditor,
   $getRoot,
+  $getSelection,
   $isElementNode,
   $isLineBreakNode,
   $isParagraphNode,
+  $isRangeSelection,
   $isTextNode,
+  type BaseSelection,
   defineExtension,
   IS_BOLD,
   IS_CODE,
@@ -35,6 +43,7 @@ import {
 import { type Edge, escapeLineStart, escapePlainText } from './escape'
 import { MarkdownNodesExtension } from './extension'
 import { $isCardNode } from './nodes/card-node'
+import { linkNodeReplacements } from './nodes/link-nodes'
 import { createTableTransformer, isTableStart } from './table-transformer'
 import {
   CARD,
@@ -232,4 +241,45 @@ export function roundTrip(markdown: string, transformers: Transformer[] = TRANSF
   const exported = editor.read(() => $exportMarkdown(transformers, loadedSeams))
   editor.dispose()
   return exported
+}
+
+/**
+ * The markdown of the selected content, as the note would store it on its own; null for
+ * a collapsed selection and for text inside one code block, whose plain text already is
+ * its source (fences and escapes belong to the whole block). The selected nodes are
+ * rebuilt in a scratch editor, so a partial list or a part of a formatted word exports
+ * the same way a whole note does.
+ */
+export function $selectionMarkdown(selection: BaseSelection, transformers: Transformer[] = TRANSFORMERS): string | null {
+  if ($isRangeSelection(selection)) {
+    if (selection.isCollapsed()) return null
+    const [anchorCode, focusCode] = [selection.anchor, selection.focus].map((point) => $findMatchingParent(point.getNode(), $isCodeNode))
+    if (anchorCode && anchorCode === focusCode) return null
+  }
+  const { nodes } = $generateJSONFromSelectedNodes($getEditor(), selection)
+  // The editor's link classes, so their serialized types read back.
+  const scratch = buildEditorFromExtensions(
+    defineExtension({
+      name: 'kept/copy-scratch',
+      dependencies: [MarkdownNodesExtension],
+      nodes: () => linkNodeReplacements,
+      onError: (error) => {
+        throw error
+      },
+    }),
+  )
+  try {
+    scratch.update(
+      () => {
+        // Inserting at a caret in an empty paragraph wraps inline nodes and lets blocks replace it.
+        $getRoot().clear().append($createParagraphNode()).selectEnd()
+        const caret = $getSelection()
+        if ($isRangeSelection(caret)) caret.insertNodes($generateNodesFromSerializedNodes(nodes))
+      },
+      { discrete: true },
+    )
+    return scratch.read(() => $exportMarkdown(transformers))
+  } finally {
+    scratch.dispose()
+  }
 }

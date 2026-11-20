@@ -1,3 +1,4 @@
+import { GetClipboardDataExtension } from '@lexical/clipboard'
 import { $isCodeNode, CodeExtension } from '@lexical/code-core'
 import {
   buildEditorFromExtensions,
@@ -40,7 +41,7 @@ import { classifyRoundTrip } from './fidelity'
 import { MarkdownNodesExtension } from './extension'
 import { registerFormatKeys } from './format'
 import { registerListIndent } from './list-indent'
-import { $exportMarkdown, $rootSeams, TRANSFORMERS } from './markdown'
+import { $exportMarkdown, $rootSeams, $selectionMarkdown, TRANSFORMERS } from './markdown'
 import { linkNodeReplacements } from './nodes/link-nodes'
 import { $pasteMarkdown, createPlaceholderOps } from './placeholders'
 import { $replaceDocument, applyExternalValue, EXTERNAL_TAG } from './sync'
@@ -96,6 +97,15 @@ export const RichEditorExtension = defineExtension({
     }),
     HorizontalRuleExtension,
     CodeExtension,
+    // Copy and cut put the selection's markdown in the plain text and no HTML, so every
+    // app gets the source the note is stored as. Lexical's own data stays for pasting
+    // back into the editor.
+    configExtension(GetClipboardDataExtension, {
+      $exportMimeType: {
+        'text/plain': [(selection, next) => (selection && $selectionMarkdown(selection)) ?? next()],
+        'text/html': [() => null],
+      },
+    }),
   ],
   register: (editor) =>
     mergeRegister(

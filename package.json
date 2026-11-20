@@ -21,6 +21,7 @@
   },
   "dependencies": {
     "@jsquash/webp": "^1.5.0",
+    "@lexical/clipboard": "0.53.0",
     "@lexical/code-core": "0.53.0",
     "@lexical/extension": "0.53.0",
     "@lexical/history": "0.53.0",
