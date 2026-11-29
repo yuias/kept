@@ -187,7 +187,12 @@ export function createRichEditor({ root, ...options }: RichEditorOptions): RichE
     wrapper.append(host)
     const component = mount(PasteChoice, {
       target: host,
-      props: { onlink: () => core.urlPaste.close(), oncard: () => core.urlPaste.chooseCard() },
+      props: {
+        subscribe: (listener) => core.urlPaste.subscribeActive(listener),
+        onlink: () => core.urlPaste.close(),
+        oncard: () => core.urlPaste.chooseCard(),
+        onhover: (option) => core.urlPaste.setActive(option),
+      },
     })
     popup = { host, component, key: pending.key }
     place()

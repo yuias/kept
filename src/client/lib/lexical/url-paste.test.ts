@@ -8,6 +8,9 @@ import {
   $getSelection,
   $isRangeSelection,
   $setSelection,
+  KEY_ARROW_LEFT_COMMAND,
+  KEY_ARROW_RIGHT_COMMAND,
+  KEY_ENTER_COMMAND,
   KEY_ESCAPE_COMMAND,
   PASTE_COMMAND,
   UNDO_COMMAND,
@@ -344,5 +347,86 @@ describe('card choice', () => {
     vi.runAllTimers()
     expect(exported(core)).toBe(`@[card](${URL})\n`)
     expect(onChange).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('choosing by key', () => {
+  const pasted = (value: string) => {
+    const created = create(value)
+    caretIn(created.core, 0)
+    created.core.editor.dispatchCommand(PASTE_COMMAND, clipboardEvent(URL))
+    created.core.editor.read(() => {})
+    created.tick()
+    created.onChange.mockClear()
+    return created
+  }
+
+  const key = (modifiers: Partial<KeyboardEvent> = {}) => {
+    const event = { shiftKey: false, altKey: false, metaKey: false, ctrlKey: false, preventDefault: vi.fn(), ...modifiers }
+    return event as unknown as KeyboardEvent & { preventDefault: ReturnType<typeof vi.fn> }
+  }
+
+  it('opens on link; Right picks card and Left picks link, without moving the caret', () => {
+    const { core } = pasted('')
+    const seen: string[] = []
+    core.urlPaste.subscribeActive((active) => seen.push(active))
+    const before = caretInfo(core)
+    const right = key()
+    expect(core.editor.dispatchCommand(KEY_ARROW_RIGHT_COMMAND, right)).toBe(true)
+    expect(right.preventDefault).toHaveBeenCalled()
+    expect(core.urlPaste.active).toBe('card')
+    expect(core.editor.dispatchCommand(KEY_ARROW_LEFT_COMMAND, key())).toBe(true)
+    expect(core.urlPaste.active).toBe('link')
+    expect(seen).toEqual(['link', 'card', 'link'])
+    expect(caretInfo(core)).toEqual(before)
+    expect(core.urlPaste.pending).not.toBeNull()
+  })
+
+  it('leaves arrows with a modifier to the caret', () => {
+    const { core } = pasted('')
+    expect(core.editor.dispatchCommand(KEY_ARROW_RIGHT_COMMAND, key({ shiftKey: true }))).toBe(false)
+    expect(core.editor.dispatchCommand(KEY_ARROW_RIGHT_COMMAND, key({ metaKey: true }))).toBe(false)
+    expect(core.urlPaste.active).toBe('link')
+  })
+
+  it('Enter on card makes the card as one undo step', () => {
+    const { core, onChange } = pasted('')
+    core.editor.dispatchCommand(KEY_ARROW_RIGHT_COMMAND, key())
+    const enter = key()
+    expect(core.editor.dispatchCommand(KEY_ENTER_COMMAND, enter)).toBe(true)
+    expect(enter.preventDefault).toHaveBeenCalled()
+    expect(core.urlPaste.pending).toBeNull()
+    expect(core.editor.read(() => $getRoot().getChildren().map((node) => node.getType()))).toEqual(['kept-card', 'paragraph'])
+    expect(onChange).toHaveBeenLastCalledWith(`@[card](${URL})\n`)
+    expect(caretInfo(core)).toEqual({ type: 'paragraph', text: '', offset: 0, afterCard: true })
+    core.editor.dispatchCommand(UNDO_COMMAND, undefined)
+    expect(exported(core)).toBe(URL)
+  })
+
+  it('Enter on link is left to the editor, which breaks the line and closes the choice', () => {
+    const { core } = pasted('')
+    const enter = key()
+    expect(core.editor.dispatchCommand(KEY_ENTER_COMMAND, enter)).toBe(true)
+    // The command's update commits on the next read.
+    core.editor.read(() => {})
+    expect(core.urlPaste.pending).toBeNull()
+    expect(core.editor.read(() => $getRoot().getChildren().map((node) => node.getType()))).toEqual(['paragraph', 'paragraph'])
+    expect(exported(core)).toBe(`${URL}\n`)
+  })
+
+  it('opens the next choice on link again', () => {
+    const { core } = pasted('')
+    core.editor.dispatchCommand(KEY_ARROW_RIGHT_COMMAND, key())
+    core.urlPaste.close()
+    core.editor.update(() => void $getRoot().clear().append($createParagraphNode()), { discrete: true })
+    caretIn(core, 0)
+    core.editor.dispatchCommand(PASTE_COMMAND, clipboardEvent(URL))
+    expect(core.urlPaste.active).toBe('link')
+  })
+
+  it('takes no keys when no choice is open', () => {
+    const { core } = create('abc')
+    caretIn(core, 0)
+    expect(core.editor.dispatchCommand(KEY_ARROW_RIGHT_COMMAND, key())).toBe(false)
   })
 })

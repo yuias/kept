@@ -5,7 +5,11 @@ import {
   $isParagraphNode,
   $isRangeSelection,
   $isRootNode,
+  $addUpdateTag,
   HISTORY_PUSH_TAG,
+  KEY_ARROW_LEFT_COMMAND,
+  KEY_ARROW_RIGHT_COMMAND,
+  KEY_ENTER_COMMAND,
   KEY_ESCAPE_COMMAND,
   COMMAND_PRIORITY_HIGH,
   SKIP_DOM_SELECTION_TAG,
@@ -81,11 +85,18 @@ export function $applyCardChoice(key: NodeKey): boolean {
   return true
 }
 
+/** The option Enter applies. Each choice opens on `link`. */
+export type PasteOption = 'link' | 'card'
+
 export interface UrlPasteController {
   /** The pasted URL a choice is offered for, once its paste has been committed. */
   readonly pending: PendingUrl | null
+  readonly active: PasteOption
   /** `listener` gets the pending URL when the choice opens and `null` when it closes. */
   subscribe(listener: (pending: PendingUrl | null) => void): () => void
+  /** `listener` gets the active option now and on every change. */
+  subscribeActive(listener: (active: PasteOption) => void): () => void
+  setActive(option: PasteOption): void
   /** The paste decision. Call inside the paste command; true when the paste was taken (the event is prevented). */
   paste(event: ClipboardEvent): boolean
   close(): void
@@ -97,7 +108,9 @@ export interface UrlPasteController {
 /**
  * Holds the choice offered after a lone URL paste. It closes when the user
  * chooses, presses Esc, or edits: any commit after which the paragraph no longer
- * holds exactly the URL with the caret in it.
+ * holds exactly the URL with the caret in it. While it is open, plain Left and
+ * Right pick an option and Enter applies it; Enter on `link` keeps its line
+ * break, as it had before the choice could be picked by key.
  */
 export function createUrlPaste(editor: LexicalEditor, gate: CompositionGate): UrlPasteController {
   let pending: PendingUrl | null = null
@@ -106,6 +119,21 @@ export function createUrlPaste(editor: LexicalEditor, gate: CompositionGate): Ur
   const listeners = new Set<(pending: PendingUrl | null) => void>()
   const emit = (value: PendingUrl | null): void => {
     for (const listener of [...listeners]) listener(value)
+  }
+  let active: PasteOption = 'link'
+  const activeListeners = new Set<(active: PasteOption) => void>()
+  const setActive = (value: PasteOption): void => {
+    if (active === value) return
+    active = value
+    for (const listener of [...activeListeners]) listener(value)
+  }
+  // Only while the choice is shown; a modifier keeps the key's caret or selection move.
+  const pickKey = (option: PasteOption) => (event: KeyboardEvent) => {
+    if (pending === null || !announced) return false
+    if (event.shiftKey || event.altKey || event.metaKey || event.ctrlKey) return false
+    event.preventDefault()
+    setActive(option)
+    return true
   }
 
   const close = (): void => {
@@ -153,15 +181,42 @@ export function createUrlPaste(editor: LexicalEditor, gate: CompositionGate): Ur
       },
       COMMAND_PRIORITY_HIGH,
     ),
+    editor.registerCommand(KEY_ARROW_LEFT_COMMAND, pickKey('link'), COMMAND_PRIORITY_HIGH),
+    editor.registerCommand(KEY_ARROW_RIGHT_COMMAND, pickKey('card'), COMMAND_PRIORITY_HIGH),
+    // Before the rich text handler that inserts the line break. `link` falls through to it.
+    editor.registerCommand(
+      KEY_ENTER_COMMAND,
+      (event) => {
+        if (pending === null || !announced || active !== 'card' || gate.active) return false
+        if (event === null || event.shiftKey || event.altKey || event.metaKey || event.ctrlKey) return false
+        event.preventDefault()
+        const { key } = pending
+        close()
+        // A command already runs inside an update: apply here instead of a nested one.
+        $addUpdateTag(HISTORY_PUSH_TAG)
+        $applyCardChoice(key)
+        return true
+      },
+      COMMAND_PRIORITY_HIGH,
+    ),
   ]
 
   return {
     get pending() {
       return pending
     },
+    get active() {
+      return active
+    },
     subscribe(listener) {
       listeners.add(listener)
       return () => listeners.delete(listener)
+    },
+    setActive,
+    subscribeActive(listener) {
+      activeListeners.add(listener)
+      listener(active)
+      return () => activeListeners.delete(listener)
     },
     paste(event) {
       if (gate.active || !editor.isEditable()) return false
@@ -172,6 +227,7 @@ export function createUrlPaste(editor: LexicalEditor, gate: CompositionGate): Ur
       event.preventDefault()
       close()
       pending = hit
+      setActive('link')
       return true
     },
     close,
@@ -186,6 +242,7 @@ export function createUrlPaste(editor: LexicalEditor, gate: CompositionGate): Ur
     destroy() {
       for (const off of unregister) off()
       listeners.clear()
+      activeListeners.clear()
       pending = null
     },
   }
