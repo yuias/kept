@@ -86,13 +86,20 @@ describe('Tab in a list', () => {
     expect(test.markdown()).toBe('- a\n- b\n- c\n')
   })
 
-  it('takes the children of an item along', () => {
-    const test = create('- a\n- b\n  - c\n    - d\n- e\n')
+  it('leaves the children of an item at their depth', () => {
+    const test = create('- a\n- b\n  - c\n    - d\n  - e\n- f\n')
     caret(test.editor, 'b')
     tab(test.editor)
-    expect(test.markdown()).toBe('- a\n  - b\n    - c\n      - d\n- e\n')
+    expect(test.markdown()).toBe('- a\n  - b\n  - c\n    - d\n  - e\n- f\n')
     tab(test.editor, true)
-    expect(test.markdown()).toBe('- a\n- b\n  - c\n    - d\n- e\n')
+    expect(test.markdown()).toBe('- a\n- b\n  - c\n    - d\n  - e\n- f\n')
+  })
+
+  it('nests an item inserted above a sublist without moving the sublist', () => {
+    const test = create('- a\n- d\n  - b\n  - c\n')
+    caret(test.editor, 'd')
+    tab(test.editor)
+    expect(test.markdown()).toBe('- a\n  - d\n  - b\n  - c\n')
   })
 
   it.each([
@@ -109,7 +116,7 @@ describe('Tab in a list', () => {
     const test = create('- a\n  - x\n- b\n  - c\n')
     caret(test.editor, 'b')
     tab(test.editor)
-    expect(test.markdown()).toBe('- a\n  - x\n  - b\n    - c\n')
+    expect(test.markdown()).toBe('- a\n  - x\n  - b\n  - c\n')
   })
 
   it('keeps the list type of an item with a sublist of another type', () => {
@@ -117,6 +124,13 @@ describe('Tab in a list', () => {
     caret(test.editor, 'b')
     tab(test.editor)
     expect(test.markdown()).toBe('1. a\n   1. b\n      - c\n')
+  })
+
+  it('nests a selected item and the items under it by one level each', () => {
+    const test = create('- a\n- b\n  - x\n  - c\n')
+    select(test.editor, 'b', 'c')
+    tab(test.editor)
+    expect(test.markdown()).toBe('- a\n  - b\n    - x\n    - c\n')
   })
 
   it('moves a selected parent and child once', () => {

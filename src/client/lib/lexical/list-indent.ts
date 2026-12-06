@@ -20,8 +20,10 @@ const parentItemOf = (item: ListItemNode): ListItemNode | null => {
 }
 
 /**
- * Moves `item` and its children into the sublist of the item above, at the end. An item
- * with no item above stays: nesting it would write a sublist with no parent item.
+ * Moves `item` into the sublist of the item above, at the end. Its children keep their
+ * depth and follow it as siblings, which undoes `$outdent`; a sublist of another list type
+ * cannot join that list, so it stays the item's own and moves with it. An item with no
+ * item above stays: nesting it would write a sublist with no parent item.
  */
 function $indent(item: ListItemNode): void {
   const above = item.getPreviousSibling()
@@ -35,7 +37,15 @@ function $indent(item: ListItemNode): void {
     target = $createListNode(list.getListType())
     above.insertAfter($createListItemNode().append(target))
   }
-  target.append(item, ...(children ? [children] : []))
+  target.append(item)
+  if (!children) return
+  const sublist = children.getFirstChild() as ListNode
+  if (sublist.getListType() === target.getListType()) {
+    target.append(...sublist.getChildren())
+    children.remove()
+  } else {
+    target.append(children)
+  }
 }
 
 /**
@@ -61,9 +71,10 @@ function $outdent(item: ListItemNode): void {
 }
 
 /**
- * Tab nests the selected list items one level under the item above, Shift+Tab lifts them
- * one level; each item takes its children along. List nesting is the only indent markdown
- * stores, so outside lists Tab keeps moving the focus. Lexical sends no key commands while
+ * Tab nests the selected list items one level under the item above and leaves the items
+ * under them at their depth; Shift+Tab lifts them one level and takes their children
+ * along. List nesting is the only indent markdown stores, so outside lists Tab keeps
+ * moving the focus. Lexical sends no key commands while
  * an IME composes.
  */
 export function registerListIndent(editor: LexicalEditor): () => void {
@@ -79,14 +90,18 @@ export function registerListIndent(editor: LexicalEditor): () => void {
       }
       if (items.size === 0) return false
       event.preventDefault()
-      // A selected item moves with a selected ancestor, so it is not moved again.
-      const moved = [...items].filter((item) => {
-        for (let parent = parentItemOf(item); parent; parent = parentItemOf(parent)) if (items.has(parent)) return false
-        return true
-      })
-      // Outdent from the last item up: lifting an earlier one first would make the later ones its children.
-      if (event.shiftKey) moved.reverse().forEach($outdent)
-      else moved.forEach($indent)
+      if (event.shiftKey) {
+        // A selected item moves with a selected ancestor, so it is not moved again.
+        const moved = [...items].filter((item) => {
+          for (let parent = parentItemOf(item); parent; parent = parentItemOf(parent)) if (items.has(parent)) return false
+          return true
+        })
+        // Outdent from the last item up: lifting an earlier one first would make the later ones its children.
+        moved.reverse().forEach($outdent)
+      } else {
+        // In document order, each item is nested after the one above it has moved.
+        items.forEach($indent)
+      }
       return true
     },
     COMMAND_PRIORITY_EDITOR,
