@@ -59,6 +59,12 @@
   pointer-events: none;
 }
 
+.rich-drop-line-column {
+  width: 2px;
+  height: auto;
+  margin: 0 0 0 -1px;
+}
+
 /* A blank line in the note is an empty paragraph, so paragraphs need no margin. */
 .rich-p {
   margin: 0;

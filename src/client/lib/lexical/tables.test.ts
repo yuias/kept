@@ -1,11 +1,11 @@
 import { getExtensionDependencyFromEditor } from '@lexical/extension'
 import { HistoryExtension } from '@lexical/history'
-import { $isTableCellNode, $isTableNode, $isTableRowNode, type TableNode, type TableRowNode } from '@lexical/table'
-import { $getRoot, $getSelection, $setSelection, UNDO_COMMAND } from 'lexical'
+import { $createTableSelectionFrom, $isTableCellNode, $isTableNode, $isTableRowNode, type TableCellNode, type TableNode, type TableRowNode } from '@lexical/table'
+import { $getNodeByKey, $getRoot, $getSelection, $setSelection, UNDO_COMMAND } from 'lexical'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createEditorCore, type EditorCore } from './core'
 import { $exportMarkdown, $rootSeams, roundTrip, TRANSFORMERS } from './markdown'
-import { deleteColumn, deleteRow, insertColumnRight, insertRowBelow, tableAtCaret } from './tables'
+import { canMoveTableLine, cellAtCaret, isHeaderCell, moveTableLine, nearestGap, TABLE_ACTIONS, type TableAction, tableAtCaret } from './tables'
 
 const open: EditorCore[] = []
 afterEach(() => {
@@ -46,6 +46,35 @@ function caretIn(core: EditorCore, row: number, column: number): void {
     },
     { discrete: true },
   )
+}
+
+/** Runs an action on the caret's cell, as the table button does. */
+const atCaret = (action: TableAction) => (editor: EditorCore['editor'], gate: EditorCore['gate']): boolean => {
+  const cell = cellAtCaret(editor)
+  return cell !== null && TABLE_ACTIONS[action](editor, gate, cell)
+}
+const insertRowBelow = atCaret('insertRowBelow')
+const insertColumnRight = atCaret('insertColumnRight')
+const deleteRow = atCaret('deleteRow')
+const deleteColumn = atCaret('deleteColumn')
+
+const cellKey = (core: EditorCore, row: number, column: number): string =>
+  core.editor.read(() => $row(row).getChildren().filter($isTableCellNode)[column]!.getKey())
+
+/** Text of the node the caret is in. */
+const caretText = (core: EditorCore): string | undefined => core.editor.read(() => $getSelection()?.getNodes()[0]?.getTextContent())
+
+/** Header state and alignment of every cell, which the editor renders from. */
+const cellStates = (core: EditorCore) =>
+  core.editor.read(() =>
+    $table().getChildren().filter($isTableRowNode).map((row) => row.getChildren().filter($isTableCellNode).map((cell) => [cell.getHeaderStyles(), cell.getFormatType()])),
+  )
+
+/** The table the user sees is the one they get after a reload. */
+function expectSameAfterReload(core: EditorCore): void {
+  const markdown = exported(core)
+  expect(roundTrip(markdown)).toBe(markdown)
+  expect(cellStates(core)).toEqual(cellStates(create(markdown).core))
 }
 
 /** Rows and columns as the export shows them: the delimiter line is not a row. */
@@ -249,5 +278,155 @@ describe('table operations and alignment', () => {
     caretIn(core, 1, 0)
     deleteColumn(core.editor, core.gate)
     expect(exported(core)).toBe('| b |\n| ---: |\n| 2 |')
+  })
+})
+
+describe('table operations on a cell without the caret', () => {
+  const ALIGNED = '| a | b |\n| :---: | ---: |\n| 1 | 2 |\n| 3 | 4 |'
+
+  it('inserts next to the given cell and leaves the caret where it was', () => {
+    const cases = [
+      ['insertRowAbove', '| a | b |\n| :---: | ---: |\n| 1 | 2 |\n|  |  |\n| 3 | 4 |'],
+      ['insertRowBelow', '| a | b |\n| :---: | ---: |\n| 1 | 2 |\n| 3 | 4 |\n|  |  |'],
+      ['insertColumnLeft', '|  | a | b |\n| --- | :---: | ---: |\n|  | 1 | 2 |\n|  | 3 | 4 |'],
+      ['insertColumnRight', '| a |  | b |\n| :---: | --- | ---: |\n| 1 |  | 2 |\n| 3 |  | 4 |'],
+    ] as const
+    for (const [action, expected] of cases) {
+      const { core, onChange } = create(ALIGNED)
+      caretIn(core, 1, 1)
+      onChange.mockClear()
+      expect(TABLE_ACTIONS[action](core.editor, core.gate, cellKey(core, 2, 0))).toBe(true)
+      expect(exported(core)).toBe(expected)
+      expect(caretText(core)).toBe('2')
+      expect(onChange).toHaveBeenCalledTimes(1)
+      expectSameAfterReload(core)
+      core.editor.dispatchCommand(UNDO_COMMAND, undefined)
+      expect(exported(core)).toBe(ALIGNED)
+    }
+  })
+
+  it('deletes the row or column of the given cell and keeps a caret outside it', () => {
+    const { core } = create(ALIGNED)
+    caretIn(core, 1, 1)
+    TABLE_ACTIONS.deleteRow(core.editor, core.gate, cellKey(core, 2, 0))
+    expect(exported(core)).toBe('| a | b |\n| :---: | ---: |\n| 1 | 2 |')
+    TABLE_ACTIONS.deleteColumn(core.editor, core.gate, cellKey(core, 1, 0))
+    expect(exported(core)).toBe('| b |\n| ---: |\n| 2 |')
+    expect(caretText(core)).toBe('2')
+  })
+
+  it('moves a caret inside the deleted row or column to a cell that is left', () => {
+    for (const action of ['deleteRow', 'deleteColumn'] as const) {
+      const { core } = create(ALIGNED)
+      caretIn(core, 2, 1)
+      TABLE_ACTIONS[action](core.editor, core.gate, cellKey(core, 2, 1))
+      expect(cellAtCaret(core.editor)).not.toBeNull()
+    }
+  })
+
+  it('deletes every selected row when the given cell is selected, else only its own', () => {
+    const source = '| a |\n| --- |\n| 1 |\n| 2 |\n| 3 |'
+    for (const [row, expected] of [[1, '| a |\n| --- |\n| 3 |'], [3, '| a |\n| --- |\n| 1 |\n| 2 |']] as const) {
+      const { core } = create(source)
+      const [from, to] = [cellKey(core, 1, 0), cellKey(core, 2, 0)]
+      core.editor.update(
+        () => $setSelection($createTableSelectionFrom($table(), $getNodeByKey(from) as TableCellNode, $getNodeByKey(to) as TableCellNode)),
+        { discrete: true },
+      )
+      TABLE_ACTIONS.deleteRow(core.editor, core.gate, cellKey(core, row, 0))
+      expect(exported(core)).toBe(expected)
+    }
+  })
+
+  it('works without a selection and does not create one', () => {
+    const { core } = create(ALIGNED)
+    core.editor.update(() => $setSelection(null), { discrete: true })
+    for (const action of ['insertRowBelow', 'insertColumnLeft', 'deleteRow', 'deleteColumn'] as const) {
+      expect(TABLE_ACTIONS[action](core.editor, core.gate, cellKey(core, 1, 0))).toBe(true)
+      expect(core.editor.read(() => $getSelection())).toBeNull()
+    }
+  })
+
+  it('inserts no row above the header, but does above the first row of a headerless table', () => {
+    const { core } = create(ALIGNED)
+    expect(isHeaderCell(core.editor, cellKey(core, 0, 1))).toBe(true)
+    expect(isHeaderCell(core.editor, cellKey(core, 1, 1))).toBe(false)
+    expect(TABLE_ACTIONS.insertRowAbove(core.editor, core.gate, cellKey(core, 0, 0))).toBe(false)
+    expect(exported(core)).toBe(ALIGNED)
+
+    const headerless = create('|  |  |\n| :---: | --- |\n| 1 | 2 |').core
+    expect(isHeaderCell(headerless.editor, cellKey(headerless, 0, 0))).toBe(false)
+    expect(TABLE_ACTIONS.insertRowAbove(headerless.editor, headerless.gate, cellKey(headerless, 0, 0))).toBe(true)
+    expect(exported(headerless)).toBe('|  |  |\n| :---: | --- |\n|  |  |\n| 1 | 2 |')
+    expectSameAfterReload(headerless)
+  })
+
+  it('does nothing in a read-only editor or for a cell that is gone', () => {
+    const { core } = create(ALIGNED)
+    const key = cellKey(core, 1, 0)
+    core.editor.setEditable(false)
+    expect(TABLE_ACTIONS.deleteRow(core.editor, core.gate, key)).toBe(false)
+    expect(moveTableLine(core.editor, core.gate, key, 'column', 2)).toBe(false)
+    core.editor.setEditable(true)
+    TABLE_ACTIONS.deleteRow(core.editor, core.gate, key)
+    expect(TABLE_ACTIONS.deleteRow(core.editor, core.gate, key)).toBe(false)
+    expect(moveTableLine(core.editor, core.gate, key, 'row', 1)).toBe(false)
+  })
+})
+
+describe('moving rows and columns', () => {
+  const SOURCE = '| a | b | c |\n| :---: | ---: | --- |\n| 1 | 2 | 3 |\n| 4 | 5 | 6 |\n| 7 | 8 | 9 |'
+
+  it('moves a row into a gap, in one change and one undo step, and keeps the caret', () => {
+    const { core, onChange } = create(SOURCE)
+    caretIn(core, 1, 1)
+    onChange.mockClear()
+    expect(moveTableLine(core.editor, core.gate, cellKey(core, 1, 0), 'row', 4)).toBe(true)
+    expect(exported(core)).toBe('| a | b | c |\n| :---: | ---: | --- |\n| 4 | 5 | 6 |\n| 7 | 8 | 9 |\n| 1 | 2 | 3 |')
+    expect(onChange).toHaveBeenCalledTimes(1)
+    expect(caretText(core)).toBe('2')
+    expectSameAfterReload(core)
+    core.editor.dispatchCommand(UNDO_COMMAND, undefined)
+    expect(exported(core)).toBe(SOURCE)
+    moveTableLine(core.editor, core.gate, cellKey(core, 3, 0), 'row', 1)
+    expect(exported(core)).toBe('| a | b | c |\n| :---: | ---: | --- |\n| 7 | 8 | 9 |\n| 1 | 2 | 3 |\n| 4 | 5 | 6 |')
+  })
+
+  it('moves a column with its header and alignment', () => {
+    const { core } = create(SOURCE)
+    caretIn(core, 1, 1)
+    moveTableLine(core.editor, core.gate, cellKey(core, 2, 0), 'column', 3)
+    expect(exported(core)).toBe('| b | c | a |\n| ---: | --- | :---: |\n| 2 | 3 | 1 |\n| 5 | 6 | 4 |\n| 8 | 9 | 7 |')
+    expect(caretText(core)).toBe('2')
+    expectSameAfterReload(core)
+    core.editor.dispatchCommand(UNDO_COMMAND, undefined)
+    expect(exported(core)).toBe(SOURCE)
+  })
+
+  it('keeps the header row first', () => {
+    const { core } = create(SOURCE)
+    const before = core.editor.getEditorState()
+    for (const gap of [0, 1, 2, 4]) expect(moveTableLine(core.editor, core.gate, cellKey(core, 0, 0), 'row', gap)).toBe(false)
+    expect(moveTableLine(core.editor, core.gate, cellKey(core, 2, 0), 'row', 0)).toBe(false)
+    expect(core.editor.getEditorState()).toBe(before)
+  })
+
+  it('moves any row of a headerless table, also to the top', () => {
+    const { core } = create(HEADERLESS)
+    moveTableLine(core.editor, core.gate, cellKey(core, 1, 0), 'row', 0)
+    expect(exported(core)).toBe('|  |  |\n| --- | --- |\n| 3 | 4 |\n| 1 | 2 |')
+    expectSameAfterReload(core)
+  })
+
+  it('rejects the gaps around the line itself and gaps outside the table', () => {
+    const { core } = create(SOURCE)
+    const allowed = (axis: 'row' | 'column') => [-1, 0, 1, 2, 3, 4, 5].filter((gap) => canMoveTableLine(core.editor, cellKey(core, 2, 1), axis, gap))
+    expect(allowed('row')).toEqual([1, 4])
+    expect(allowed('column')).toEqual([0, 3])
+  })
+
+  it('finds the gap nearest to the pointer', () => {
+    const edges = [10, 50, 70]
+    expect([0, 29, 31, 59, 61, 500].map((position) => nearestGap(edges, position))).toEqual([0, 0, 1, 1, 2, 2])
   })
 })

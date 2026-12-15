@@ -17,7 +17,7 @@ import BlockHandle from '../../components/editor/BlockHandle.svelte'
 import EmojiMenu, { type EmojiMenuState } from '../../components/editor/EmojiMenu.svelte'
 import FormatBar from '../../components/editor/FormatBar.svelte'
 import PasteChoice from '../../components/editor/PasteChoice.svelte'
-import TableActions, { type TableAction } from '../../components/editor/TableActions.svelte'
+import TableActions from '../../components/editor/TableActions.svelte'
 import { linkHref } from '../link-href'
 import { blockIndexAt, canMoveBlock, type DropPoint, dropPointAt, moveBlock, rootBlockBoxes } from './blocks'
 import { createCardOps } from './cards'
@@ -26,7 +26,8 @@ import { mountDecorators } from './decorators'
 import { type EmojiEntry, loadedEmojiIndex, loadEmojiIndex, matchEmoji, pickEmoji, shortcodeQuery } from './emoji'
 import { applyLink, formatBarState, type FormatBarState, removeLink, toggleFormat } from './format'
 import { linkClickAction } from './link-click'
-import { deleteColumn, deleteRow, insertColumnRight, insertRowBelow, tableAtCaret } from './tables'
+import { createTableHandles } from './table-handles'
+import { cellAtCaret, TABLE_ACTIONS, tableAtCaret } from './tables'
 import { isCheckMarkHit, toggleTask } from './tasks'
 
 // A tap fires `pointerup` and then a synthesized `click`; the second is ignored.
@@ -46,13 +47,6 @@ const EMOJI_LIMIT = 8
 
 // Space between the editor's left edge and the block handle.
 const HANDLE_INSET = 2
-
-const TABLE_ACTIONS: Record<TableAction, typeof insertRowBelow> = {
-  insertRow: insertRowBelow,
-  insertColumn: insertColumnRight,
-  deleteRow,
-  deleteColumn,
-}
 
 export interface RichEditorOptions extends EditorCoreOptions {
   root: HTMLElement
@@ -205,6 +199,8 @@ export function createRichEditor({ root, ...options }: RichEditorOptions): RichE
   // starts closed each time. The DOM range is kept because the selection leaves the editor
   // while the link field has the focus.
   const coarse = window.matchMedia('(pointer: coarse)')
+  // A pointer that can hover gets the block and table handles.
+  const finePointer = window.matchMedia('(hover: hover) and (pointer: fine)')
   const barListeners = new Set<(active: FormatBarState['active']) => void>()
   let barActive: FormatBarState['active'] = new Set()
   let bar: { host: HTMLElement; component: Record<string, unknown>; range: Range; resize: ResizeObserver } | null = null
@@ -298,8 +294,9 @@ export function createRichEditor({ root, ...options }: RichEditorOptions): RichE
   root.addEventListener('scroll', placeBar)
   window.addEventListener('resize', placeBar)
 
-  // The table actions button sits at the top-right corner of the table's scroll wrapper, in
-  // the editor's wrapper, so it stays put while the table scrolls sideways. It is mounted only
+  // Without a hovering pointer there are no row and column handles, so a table gets an actions
+  // button instead. It sits at the top-right corner of the table's scroll wrapper, in the
+  // editor's wrapper, so it stays put while the table scrolls sideways. It is mounted only
   // while the caret is in a table cell, so the menu starts closed each time.
   let tableButton: { host: HTMLElement; component: Record<string, unknown>; key: NodeKey } | null = null
   const placeTableButton = (): void => {
@@ -328,7 +325,7 @@ export function createRichEditor({ root, ...options }: RichEditorOptions): RichE
     closing.host.remove()
   }
   const refreshTableButton = (): void => {
-    const key = core.editor.isEditable() && !core.gate.active ? tableAtCaret(core.editor) : null
+    const key = !finePointer.matches && core.editor.isEditable() && !core.gate.active ? tableAtCaret(core.editor) : null
     const focused = root.contains(document.activeElement) || (tableButton?.host.contains(document.activeElement) ?? false)
     if (key === null || !focused || fieldInEditor()) return closeTableButton()
     if (tableButton?.key !== key) {
@@ -341,7 +338,10 @@ export function createRichEditor({ root, ...options }: RichEditorOptions): RichE
       const component = mount(TableActions, {
         target: host,
         props: {
-          onaction: (action) => TABLE_ACTIONS[action](core.editor, core.gate),
+          onaction: (action) => {
+            const cell = cellAtCaret(core.editor)
+            if (cell !== null) TABLE_ACTIONS[action](core.editor, core.gate, cell)
+          },
           onfocuseditor: focusEditor,
         },
       })
@@ -524,7 +524,6 @@ export function createRichEditor({ root, ...options }: RichEditorOptions): RichE
   // The block handle sits in the left gutter at the top of the block under the pointer. It is
   // mounted at the first hover and then only hidden, so moving along the blocks does not remount
   // it. Phones and other coarse pointers never get it.
-  const finePointer = window.matchMedia('(hover: hover) and (pointer: fine)')
   let blockHandle: { host: HTMLElement; component: Record<string, unknown> } | null = null
   let hoveredBlock: NodeKey | null = null
   // A pointer press in the text may start a selection drag; the handle stays out of its way.
@@ -532,6 +531,7 @@ export function createRichEditor({ root, ...options }: RichEditorOptions): RichE
   let dragging = false
   let cancelDrag: (() => void) | null = null
   const handleAllowed = (): boolean => finePointer.matches && core.editor.isEditable() && !core.gate.active && !selecting && !fieldInEditor()
+  const tableHandles = createTableHandles({ ...core, root, wrapper, allowed: () => handleAllowed() && !dragging })
   const hideHandle = (): void => {
     hoveredBlock = null
     if (blockHandle) blockHandle.host.hidden = true
@@ -555,6 +555,7 @@ export function createRichEditor({ root, ...options }: RichEditorOptions): RichE
   }
   const onHandlePointerMove = (event: PointerEvent): void => {
     if (dragging) return
+    if (tableHandles.dragging()) return hideHandle()
     const area = root.getBoundingClientRect()
     const boxes = handleAllowed() && event.clientY >= area.top && event.clientY <= area.bottom ? rootBlockBoxes(core.editor) : []
     const index = blockIndexAt(boxes, event.clientY)
@@ -571,6 +572,7 @@ export function createRichEditor({ root, ...options }: RichEditorOptions): RichE
     if (event.button !== 0) return
     selecting = true
     hideHandle()
+    tableHandles.refresh()
   }
   const onPressEnd = (): void => {
     selecting = false
@@ -703,6 +705,7 @@ export function createRichEditor({ root, ...options }: RichEditorOptions): RichE
       root.removeEventListener('scroll', placeEmoji)
       window.removeEventListener('resize', placeEmoji)
       window.visualViewport?.removeEventListener('resize', placeEmoji)
+      tableHandles.destroy()
       cancelDrag?.()
       stopHandleUpdates()
       stopHandleEditable()
