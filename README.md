@@ -4,6 +4,12 @@ A single-user-ish, Keep-like notes app. Notes are markdown, organized into a
 folder tree and labels, with pin/archive/trash, search, and pasted or
 URL-imported images stored as WebP.
 
+![Notes grid with pinned notes, folders and labels](docs/screenshot.png)
+
+Markdown shortcuts format the note as you type:
+
+![Typing a heading, a task list, bold text, inline code and a quote](docs/demo.gif)
+
 ## Stack
 
 - Svelte 5 SPA (`src/client`) served as static assets.
