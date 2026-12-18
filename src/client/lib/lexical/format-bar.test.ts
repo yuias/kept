@@ -1,5 +1,6 @@
 import { getExtensionDependencyFromEditor } from '@lexical/extension'
 import { HistoryExtension } from '@lexical/history'
+import type { ListItemNode, ListNode } from '@lexical/list'
 import { $getRoot, UNDO_COMMAND } from 'lexical'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createEditorCore, type EditorCore } from './core'
@@ -66,6 +67,20 @@ describe('toggleFormat', () => {
 })
 
 describe('formatBarState', () => {
+  // The check list focuses an item mid-update; focusin then calls this.
+  it('leaves an update it runs inside uncommitted', () => {
+    const { core } = create('- [ ] milk')
+    core.editor.update(
+      () => {
+        formatBarState(core.editor)
+        const list = $getRoot().getFirstChild() as ListNode
+        ;(list.getFirstChild() as ListItemNode).toggleChecked()
+      },
+      { discrete: true },
+    )
+    expect(exported(core)).toBe('- [x] milk')
+  })
+
   it('is hidden while the note is read-only', () => {
     const { core } = create('hello')
     select(core, 0, 5)

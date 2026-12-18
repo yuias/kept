@@ -413,6 +413,15 @@
   cursor: pointer;
 }
 
+/* Clicking the box focuses the item so Space can toggle it; ring the box, not the line. */
+.rich-ul.rich-checklist > .rich-li:focus {
+  outline: none;
+}
+
+.rich-ul.rich-checklist > .rich-li:focus-visible::before {
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 35%, transparent);
+}
+
 .rich-ul.rich-checklist > .rich-li-checked::before {
   border-color: var(--accent);
   background: var(--accent);

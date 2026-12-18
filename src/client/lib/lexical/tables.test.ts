@@ -1,7 +1,7 @@
 import { getExtensionDependencyFromEditor } from '@lexical/extension'
 import { HistoryExtension } from '@lexical/history'
 import { $createTableSelectionFrom, $isTableCellNode, $isTableNode, $isTableRowNode, type TableCellNode, type TableNode, type TableRowNode } from '@lexical/table'
-import { $getNodeByKey, $getRoot, $getSelection, $setSelection, UNDO_COMMAND } from 'lexical'
+import { $createParagraphNode, $createTextNode, $getNodeByKey, $getRoot, $getSelection, $setSelection, UNDO_COMMAND } from 'lexical'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createEditorCore, type EditorCore } from './core'
 import { $exportMarkdown, $rootSeams, roundTrip, TRANSFORMERS } from './markdown'
@@ -86,6 +86,21 @@ function size(markdown: string): { rows: number; columns: number } {
 const WITH_HEADER = '| a | b |\n| --- | --- |\n| 1 | 2 |\n| 3 | 4 |'
 // An empty header row is how a table without one is stored; every row in the editor is a body row.
 const HEADERLESS = '| | |\n| --- | --- |\n| 1 | 2 |\n| 3 | 4 |'
+
+describe('tableAtCaret', () => {
+  // It runs from focusin, which an update can fire; a committing read would freeze that update.
+  it('leaves an update it runs inside uncommitted', () => {
+    const { core } = create('| a |\n| --- |\n| b |')
+    core.editor.update(
+      () => {
+        tableAtCaret(core.editor)
+        $getRoot().append($createParagraphNode().append($createTextNode('after')))
+      },
+      { discrete: true },
+    )
+    expect(exported(core)).toContain('after')
+  })
+})
 
 describe('table operations', () => {
   it('changes the row or column count by one, in one change and one undo step', () => {

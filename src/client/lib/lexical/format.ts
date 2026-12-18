@@ -86,7 +86,10 @@ const $inCodeBlock = (selection: RangeSelection): boolean =>
  * outside code blocks, with the formats that every selected text node has.
  */
 export function formatBarState(editor: LexicalEditor): FormatBarState {
-  return editor.read(() => {
+  // 'latest' because this runs from focusin, which an update can fire (the check list
+  // focuses the item mid-update); the default read would commit and freeze that update.
+  // The update listener calls this again once the update commits.
+  return editor.read('latest', () => {
     const hidden: FormatBarState = { visible: false, active: new Set() }
     const selection = $getSelection()
     if (editor.isComposing() || !editor.isEditable() || !$isRangeSelection(selection) || selection.isCollapsed()) return hidden

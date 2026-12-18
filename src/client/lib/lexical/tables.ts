@@ -52,9 +52,12 @@ function $caretCell(): TableCellNode | null {
 /** Key of the table cell holding the selection anchor, or null. */
 export const cellAtCaret = (editor: LexicalEditor): NodeKey | null => editor.read(() => $caretCell()?.getKey() ?? null)
 
-/** Key of the table the caret is in, or null. */
+/**
+ * Key of the table the caret is in, or null. Reads 'latest' for the same reason as
+ * `formatBarState`: it runs from focusin, which can fire in the middle of an update.
+ */
 export const tableAtCaret = (editor: LexicalEditor): NodeKey | null =>
-  editor.read(() => {
+  editor.read('latest', () => {
     const cell = $caretCell()
     return cell ? ($findMatchingParent(cell, $isTableNode)?.getKey() ?? null) : null
   })
