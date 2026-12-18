@@ -85,7 +85,7 @@ pnpm preview   # runs the production build under workerd
 4. **Deploy.**
 
    ```sh
-   pnpm deploy
+   pnpm run deploy
    ```
 
    Until the Access secrets below are set, the deployed Worker fails closed
@@ -97,7 +97,7 @@ pnpm preview   # runs the production build under workerd
    pnpm exec wrangler secret put ACCESS_TEAM_DOMAIN   # https://<team-name>.cloudflareaccess.com
    pnpm exec wrangler secret put ACCESS_POLICY_AUD    # the Access application's AUD tag
    pnpm exec wrangler secret put ALLOWED_EMAILS       # comma-separated allowlist; see Access below
-   pnpm deploy
+   pnpm run deploy
    ```
 
    Create the Access application first (see [Access](#access) below); its
@@ -169,7 +169,7 @@ stay in `kept-images`.
 
 Deployments that predate this feature must copy the new cron entry from
 `wrangler.example.jsonc` into their `wrangler.jsonc`'s `triggers.crons` and run
-`pnpm deploy`; otherwise nothing is purged. The string must equal
+`pnpm run deploy`; otherwise nothing is purged. The string must equal
 `TRASH_PURGE_CRON` in `src/worker/scheduled.ts`. Any other cron still runs the
 backup, so a customized backup schedule keeps working.
 
@@ -194,7 +194,7 @@ not backed up by this mechanism.**
 ```sh
 pnpm exec wrangler r2 bucket create kept-backups
 pnpm exec wrangler secret put D1_EXPORT_API_TOKEN   # needs D1:Edit, not D1:Read
-pnpm deploy
+pnpm run deploy
 ```
 
 The export is a `POST` that generates a dump, so the token needs `D1 : Edit`
@@ -213,7 +213,7 @@ does not expose, so the ids have to be repeated there even though
 | Interval | `wrangler.jsonc`'s `triggers.crons`             | `0 21 * * SUN`           |
 | Retention| `wrangler.jsonc`'s `vars.BACKUP_RETENTION_DAYS` | `56` (8 weeks)          |
 
-Both are deploy-time settings, so changing either needs `pnpm deploy`.
+Both are deploy-time settings, so changing either needs `pnpm run deploy`.
 
 Cron Triggers are evaluated in UTC. `0 21 * * SUN` is JST Monday 06:00 —
 writing the JST time directly would land the schedule on the wrong weekday.
